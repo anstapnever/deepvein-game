@@ -1,0 +1,16 @@
+node_modules/
+dist/
+public/generated/
+assets/raw/
+assets/concepts/
+temp/
+deliverables/
+devlog/
+prompts/
+.cache/
+.env*
+*.log
+*.pyc
+__pycache__/
+.DS_Store
+Thumbs.db

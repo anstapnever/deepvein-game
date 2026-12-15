@@ -1,0 +1,95 @@
+import {browser} from './machine.mjs'
+import sharp from 'sharp'
+import fs from 'node:fs'
+import assert from 'node:assert/strict'
+import {createProfile,saveKey} from '../src/progression.js'
+const b=await browser()
+const dir='deliverables/interface/'
+fs.mkdirSync(dir,{recursive:true})
+const p=await b.newPage({viewport:{width:1920,height:1080}})
+const errors=[]
+p.setDefaultTimeout(45000)
+p.on('pageerror',e=>{console.log('EXCEPTION',e.message);errors.push(e.message)})
+p.on('console',m=>{if(m.type()==='error'){console.log('ERROR',m.text().slice(0,170));errors.push(m.text().slice(0,150))}})
+const ready=()=>p.waitForFunction(()=>window.deep?.frames.length>16)
+const state=()=>p.evaluate(()=>deep.ui.profile)
+async function shot(id){
+ await p.waitForTimeout(440)
+ const image=await p.screenshot({path:dir+id+'.png'})
+ await sharp(image).resize(1056).toFile('temp/ui-'+id+'.png')
+}
+const main=p.locator('main:not([hidden])')
+const click=id=>main.locator('button[data-id="'+id+'"]').click({timeout:4000})
+const press=code=>p.keyboard.press(code)
+async function interact(x,z,a,tip){
+ await p.evaluate(v=>deep.pose(...v),[x,z,a,.1,3.06])
+ await p.waitForFunction(t=>document.querySelector('main:not([hidden]) #interaction')?.textContent.includes(t),tip,{timeout:9000})
+ await press('e')
+}
+try{
+ await p.goto('http://127.0.0.1:5173/?play')
+ await ready()
+ await p.mouse.click(865,420)
+ await shot('guide')
+ await press('h')
+ await shot('quarry')
+ await press('F1')
+ assert.equal(await main.locator('aside').isVisible(),false)
+ await press('F1')
+ await press('Escape')
+ await shot('pause')
+ await click('close')
+ const seed=Object.assign(createProfile(),{deepest:1,tool:2,pack:1,coins:755,guide:31})
+ for(const i of [0,1,2,3,5,7]){seed.discovered[i]=true;seed.ore[i]=i%3+1}
+ await p.evaluate(([key,s])=>localStorage.setItem(key,JSON.stringify(s)),[saveKey,seed])
+ await p.reload();await ready();await p.mouse.click(860,420)
+ await press('Tab')
+ await shot('pack')
+ assert.equal(await p.evaluate(()=>!!document.pointerLockElement),false)
+ await click('nextPack')
+ assert.match(await main.locator('header').textContent(),/Flooded Mine/)
+ await click('close')
+ await interact(6,-6.91,0,'Outfitter')
+ await shot('shop')
+ await click('close')
+ await p.evaluate(()=>deep.pose(14,-7.21,0,-.12,3.06))
+ await press('e')
+ await p.keyboard.down('w')
+ await p.waitForFunction(()=>deep.player.position.z < -11.7,null,{timeout:5000})
+ await p.keyboard.up('w')
+ await shot('yard')
+ assert.equal(await p.evaluate(()=>deep.ui.paused),false)
+ await interact(-11,-7.05,0,'Mine lift')
+ const stops=main.locator('.stops button')
+ assert.equal(await stops.count(),5)
+ for(let i=0;i<5;i++){
+  assert.equal(await stops.nth(i).isEnabled(),i===1)
+  assert.equal(await stops.nth(i).locator('.level').textContent(),'Level 0'+(i+1))
+ }
+ await shot('lift')
+ for(const [width,height] of [[1366,768],[1024,640],[390,844]]){
+  await p.setViewportSize({width,height})
+  await p.waitForTimeout(280)
+  const sizes=await main.locator('section').evaluate(el=>[el.clientWidth,el.scrollWidth,el.clientHeight,el.scrollHeight])
+  console.log(width,sizes)
+  assert.equal(sizes[0],sizes[1])
+  await p.screenshot({path:'temp/lift'+width+'.png'})
+ }
+ await p.setViewportSize({width:1920,height:1080})
+ await press('ArrowDown');await press('Enter')
+ assert.match(await main.locator('section').innerText(),/Level 02/)
+ await shot('confirm')
+ await press('Escape')
+ assert.deepEqual(await state(),seed)
+ await click('floor1')
+ await click('ride')
+ await p.waitForTimeout(2240)
+ await shot('trip')
+ await p.waitForFunction(()=>deep.ui.profile.zone===1&&deep.frames.length>16)
+ await p.evaluate(()=>deep.detailed)
+ await p.waitForTimeout(3400)
+ await shot('mine')
+ assert.deepEqual(await state(),{...seed,zone:1})
+ assert.deepEqual(errors,[])
+ console.log('HUD, menus, numbers, availability, confirmations and persistence passed')
+}finally{await b.close()}
